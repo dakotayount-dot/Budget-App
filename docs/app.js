@@ -528,5 +528,8 @@ async function boot() {
   if (D.banks.length) sb.functions.invoke("plaid-sync", { body: {} }).then(async () => { await load(); render(); });
 }
 
-sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" || ev === "SIGNED_OUT") boot(); });
+sb.auth.onAuthStateChange((ev, session) => {
+  // Supabase fires SIGNED_IN again when the tab regains focus; only restart when the person actually changes.
+  if (ev === "INITIAL_SESSION" || ev === "SIGNED_OUT" || (ev === "SIGNED_IN" && session?.user?.id !== me?.id)) setTimeout(boot, 0);
+});
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
