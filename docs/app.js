@@ -374,7 +374,7 @@ const views = {
           <button class="btn" data-hide="${esc(a.id)}">${a.hidden ? "Show" : "Hide"}</button></span></div>`).join("") + `</div>` : ""}
       <h2>Household</h2><div class="panel">${other.length ? `<p class="m" style="margin-top:0">Shared with ${other.map((m) => esc(m.display_name)).join(", ")}.</p>` : ""}
         <p class="m" style="margin-top:0">To add your partner, have them open this app, create an account, and enter this invite code:</p><div class="code">${esc(D.hh.invite_code)}</div></div>
-      <h2>Notifications</h2><div class="panel"><p class="m" style="margin-top:0">Get the morning summary and alerts on this phone.</p><button class="btn" data-push="1">Turn on notifications</button></div>
+      <h2>Notifications</h2><div class="panel"><p class="m" style="margin-top:0">Get the morning summary (yesterday’s purchases, this month so far, and categories near their limit) on this phone around 7 AM. Each of you turns it on from your own phone.</p><button class="btn" data-push="1">Turn on notifications</button></div>
       <div style="margin:18px 0"><button class="btn" data-signout="1">Sign out</button></div>`;
   },
 };
@@ -510,9 +510,19 @@ function bindScreen() {
 }
 
 /* ---------- notifications (filled in by the push step) ---------- */
+const VAPID = "BAyeiuaK_LWbQf6rzXiJv6TMfhHTZ4NPYk689EnaEd3meiRF2elq7J7ONBxqk6NUwGiqBuXCc4wMX3FkTBs0hZY";
 async function enablePush() {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return toast("On iPhone, add this app to your Home Screen first, then turn on notifications from there.");
-  toast("Notifications are coming in the next update.");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return toast("On iPhone, add this app to your Home Screen first (Share, then Add to Home Screen), then turn on notifications from there.");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") return toast("Notifications are blocked. Allow them in your phone's settings for this app.");
+  const reg = await navigator.serviceWorker.ready;
+  const b64 = VAPID.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (VAPID.length % 4)) % 4);
+  const key = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+  const j = sub.toJSON();
+  if (!(await save(sb.from("push_subscriptions").upsert({ user_id: me.id, endpoint: j.endpoint, keys: j.keys }, { onConflict: "endpoint" })))) return;
+  const r = await sb.functions.invoke("daily-summary", { body: { test: true } });
+  toast(r.error || r.data?.error ? "Saved, but the test didn't send: " + (r.data?.error || r.error.message) : "You're set! A test summary is on its way. The real one comes every morning around 7.");
 }
 
 /* ---------- start ---------- */
