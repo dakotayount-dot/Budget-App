@@ -144,11 +144,12 @@ create policy "household rows" on rules for all using (household_id = my_househo
 create policy "household rows" on goals for all using (household_id = my_household()) with check (household_id = my_household());
 create policy "household rows" on settings for all using (household_id = my_household()) with check (household_id = my_household());
 create policy "own push subs" on push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
--- Clients may see which banks are linked, but never the token: expose a view without it.
-create view linked_banks with (security_invoker = false) as
-  select id, household_id, institution, last_synced, error, created_at from plaid_items
-  where household_id = my_household();
-grant select on linked_banks to authenticated;
+-- Clients may see which banks are linked, but never the token.
+create or replace function linked_banks() returns table(id uuid, institution text, last_synced timestamptz, error text)
+language sql stable security definer set search_path = public as $$
+  select id, institution, last_synced, error from plaid_items where household_id = my_household()
+$$;
+grant execute on function linked_banks() to authenticated;
 
 -- First sign-in: create a household, or join one with an invite code.
 create or replace function start_household(p_name text) returns uuid
@@ -177,6 +178,7 @@ begin
   return h;
 end $$;
 
+revoke execute on function start_household(text), join_household(text, text), my_household(), linked_banks() from public, anon;
 grant execute on function start_household(text), join_household(text, text), my_household() to authenticated;
 
 -- Receipt photos: private bucket, files stored under <household_id>/...
